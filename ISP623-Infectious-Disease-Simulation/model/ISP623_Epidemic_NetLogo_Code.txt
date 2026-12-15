@@ -1,0 +1,297 @@
+; ISP623 - Agent-Based Simulation of Infectious Disease Spread
+; and Preventive Measures Using NetLogo
+; Generic teaching model, not calibrated epidemiological prediction.
+; Create the six sliders and two switches before pasting this code.
+
+breed [students student]
+breed [workers worker]
+breed [elderlies elderly]
+
+globals [
+  starting-population
+  total-infections
+  peak-infections
+  run-seed
+]
+
+turtles-own [
+  health-state             ; S, E, I, R or D
+  health-timer
+  death-tick
+  movement-speed
+  compliance-level
+  base-pressure
+  economic-pressure
+  risk-perception
+  next-risk
+  wearing-mask?
+  distancing?
+  quarantined?
+  pending-exposure?
+]
+
+; MODULE 1: SETUP AND HETEROGENEOUS AGENTS
+
+to setup
+  setup-with-seed new-seed
+end
+
+to setup-with-seed [chosen-seed]
+  clear-all
+  set run-seed chosen-seed
+  random-seed run-seed
+  set starting-population population-size
+  ask patches [ set pcolor black ]
+
+  let student-count floor (starting-population * 0.30)
+  let worker-count floor (starting-population * 0.50)
+  let elderly-count (starting-population - student-count - worker-count)
+
+  ; Parameters: typical speed, compliance, economic pressure, initial risk.
+  create-students student-count [ initialize-person 1.2 0.50 0.30 0.10 ]
+  create-workers worker-count [ initialize-person 1.0 0.60 0.65 0.15 ]
+  create-elderlies elderly-count [ initialize-person 0.6 0.80 0.20 0.25 ]
+
+  let seed-cases min (list initial-infected starting-population)
+  ask n-of seed-cases turtles [ set health-state "I" ]
+  set total-infections seed-cases
+  set peak-infections seed-cases
+  update-appearance
+  reset-ticks
+end
+
+to initialize-person [typical-speed typical-compliance typical-pressure typical-risk]
+  setxy random-xcor random-ycor
+  set heading random 360
+  set size 0.9
+  set health-state "S"
+  set health-timer 0
+  set death-tick -1
+  set movement-speed typical-speed * (0.85 + random-float 0.30)
+  set compliance-level clamp01 (typical-compliance + random-float 0.2 - 0.1)
+  set base-pressure clamp01 (typical-pressure + random-float 0.2 - 0.1)
+  set economic-pressure base-pressure
+  set risk-perception clamp01 (typical-risk + random-float 0.1 - 0.05)
+  if not adaptive-behavior? [ set risk-perception 0 ]
+  set next-risk risk-perception
+  set wearing-mask? false
+  set distancing? false
+  set quarantined? false
+  set pending-exposure? false
+end
+
+; MODULE 2: MAIN SIMULATION LOOP
+
+to go
+  if ticks >= 200 [ stop ]
+  sense-environment
+  update-behavior
+  move-agents
+  spread-disease
+  update-health
+  apply-new-exposures
+  update-appearance
+  set peak-infections max (list peak-infections infected-count)
+  tick
+end
+
+; MODULE 3: LOCAL SENSING AND PEER INFORMATION
+; Read the previous risk values before anyone changes them.
+
+to sense-environment
+  ask turtles with [health-state != "D"] [
+    let nearby-people ((other turtles) in-radius 3)
+    let living-peers nearby-people with [health-state != "D"]
+    let recent-deaths nearby-people with [health-state = "D" and (ticks - death-tick <= 20)]
+    let infection-share 0
+    let peer-risk 0
+    if any? living-peers [
+      set infection-share ((count living-peers with [health-state = "I"]) / count living-peers)
+      set peer-risk mean [risk-perception] of living-peers
+    ]
+    let mortality-share ((count recent-deaths) / max (list 1 (count nearby-people)))
+    let local-signal clamp01 (2 * infection-share + 1.5 * mortality-share + 0.4 * peer-risk)
+    ifelse adaptive-behavior? [
+      set next-risk clamp01 (0.65 * risk-perception + 0.35 * local-signal)
+    ] [
+      set next-risk 0
+    ]
+  ]
+end
+
+; MODULE 4: ADAPTIVE DECISION-MAKING AND GOVERNANCE
+
+to update-behavior
+  ask turtles with [health-state != "D"] [
+    ; Repeated restrictions increase simulated economic pressure.
+    ifelse distancing? or quarantined? [
+      set economic-pressure clamp01 (economic-pressure + 0.015)
+    ] [
+      set economic-pressure max (list base-pressure (economic-pressure - 0.02))
+    ]
+    set risk-perception next-risk
+
+    let voluntary-mask 0
+    let voluntary-distance 0
+    let voluntary-isolation 0
+    if adaptive-behavior? [
+      set voluntary-mask (risk-perception * compliance-level)
+      set voluntary-distance (risk-perception * compliance-level * (1 - economic-pressure))
+      set voluntary-isolation voluntary-distance
+    ]
+
+    ; Policy intensity is a probability, not a measured compliance rate.
+    let mask-chance (1 - (1 - mask-policy-strength / 100) * (1 - voluntary-mask))
+    let distance-chance (1 - (1 - distancing-policy-strength / 100) * (1 - voluntary-distance))
+    set wearing-mask? (random-float 1 < mask-chance)
+    set distancing? (random-float 1 < distance-chance)
+    set quarantined? false
+    if health-state = "I" [
+      if quarantine-policy? or (random-float 1 < voluntary-isolation) [
+        set quarantined? true
+      ]
+    ]
+  ]
+end
+
+; MODULE 5: SPATIAL MOVEMENT
+
+to move-agents
+  ask turtles with [health-state != "D" and not quarantined?] [
+    rt (random 61 - 30)
+    let move-step movement-speed
+    if distancing? [
+      set move-step movement-speed * 0.35
+      let close-people ((other turtles) in-radius 2) with [health-state != "D"]
+      if any? close-people [
+        let nearest-person min-one-of close-people [distance myself]
+        ifelse distance nearest-person > 0 [
+          face nearest-person
+          rt 180
+        ] [
+          set heading random 360
+        ]
+      ]
+    ]
+    if not can-move? move-step [ rt 180 ]
+    if can-move? move-step [ fd move-step ]
+  ]
+end
+
+; MODULE 6: STOCHASTIC TRANSMISSION
+; Mark new exposures first; apply them after existing cases progress.
+
+to spread-disease
+  ask turtles [ set pending-exposure? false ]
+  ask turtles with [health-state = "S"] [
+    let contact-group ((other turtles) in-radius 1) with [health-state = "I" and not quarantined?]
+    foreach (sort contact-group) [ infector ->
+      if not pending-exposure? [
+        let contact-chance (transmission-rate / 100)
+        if wearing-mask? [ set contact-chance contact-chance * 0.5 ]
+        if [wearing-mask?] of infector [ set contact-chance contact-chance * 0.5 ]
+        ; Distancing also reduces effective close contact in this model.
+        if distancing? [ set contact-chance contact-chance * 0.55 ]
+        if [distancing?] of infector [ set contact-chance contact-chance * 0.55 ]
+        if random-float 1 < contact-chance [ set pending-exposure? true ]
+      ]
+    ]
+  ]
+end
+
+; MODULE 7: SEIRD HEALTH STATE TRANSITIONS
+; 5 ticks exposed; 14 ticks infectious; mortality probability at resolution.
+
+to update-health
+  ask turtles with [health-state = "E" or health-state = "I"] [
+    set health-timer health-timer + 1
+    ifelse health-state = "E" [
+      if health-timer >= 5 [
+        set health-state "I"
+        set health-timer 0
+      ]
+    ] [
+      if health-timer >= 14 [
+        ifelse random-float 100 < mortality-rate [
+          set health-state "D"
+          set death-tick (ticks + 1)
+          set wearing-mask? false
+          set distancing? false
+        ] [
+          set health-state "R"
+        ]
+        set quarantined? false
+        set health-timer 0
+      ]
+    ]
+  ]
+end
+
+to apply-new-exposures
+  ask turtles with [pending-exposure? and health-state = "S"] [
+    set health-state "E"
+    set health-timer 0
+    set total-infections total-infections + 1
+    set pending-exposure? false
+  ]
+end
+
+; MODULE 8: VISUALIZATION
+
+to update-appearance
+  ask turtles [
+    if health-state = "S" [ set color green ]
+    if health-state = "E" [ set color yellow ]
+    if health-state = "I" [ set color red ]
+    if health-state = "R" [ set color blue ]
+    if health-state = "D" [ set color gray ]
+    ifelse quarantined? or health-state = "D" [ set size 0.6 ] [ set size 0.9 ]
+  ]
+end
+
+; MODULE 9: REPORTERS FOR MONITORS, PLOTS AND BEHAVIORSPACE
+
+to-report susceptible-count
+  report count turtles with [health-state = "S"]
+end
+
+to-report exposed-count
+  report count turtles with [health-state = "E"]
+end
+
+to-report infected-count
+  report count turtles with [health-state = "I"]
+end
+
+to-report recovered-count
+  report count turtles with [health-state = "R"]
+end
+
+to-report deceased-count
+  report count turtles with [health-state = "D"]
+end
+
+to-report mask-adoption
+  let living turtles with [health-state != "D"]
+  if not any? living [ report 0 ]
+  report (100 * (count living with [wearing-mask?]) / count living)
+end
+
+to-report distancing-adoption
+  let living turtles with [health-state != "D"]
+  if not any? living [ report 0 ]
+  report (100 * (count living with [distancing?]) / count living)
+end
+
+to-report attack-rate
+  if starting-population = 0 [ report 0 ]
+  report (100 * total-infections / starting-population)
+end
+
+to-report population-ok?
+  report ((susceptible-count + exposed-count + infected-count + recovered-count + deceased-count = starting-population) and (count turtles = starting-population) and (total-infections = starting-population - susceptible-count))
+end
+
+to-report clamp01 [value-to-clamp]
+  report max (list 0 (min (list 1 value-to-clamp)))
+end
