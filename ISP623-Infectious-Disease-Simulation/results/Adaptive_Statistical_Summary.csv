@@ -1,3 +1,0 @@
-adaptive_behavior,runs,mean_total_infections,sd_total_infections,mean_peak_infections,sd_peak_infections,mean_attack_rate,sd_attack_rate,mean_deceased,ci_lower_total_infections,ci_upper_total_infections,ci_lower_peak_infections,ci_upper_peak_infections,ci_lower_attack_rate,ci_upper_attack_rate
-False,50,48.7,27.2459,10.9,3.7102,24.35,13.6229,1.02,40.9568,56.4432,9.8456,11.9544,20.4784,28.2216
-True,50,22.44,12.3589,8.24,2.1998,11.22,6.1794,0.6,18.9277,25.9523,7.6148,8.8652,9.4638,12.9762
