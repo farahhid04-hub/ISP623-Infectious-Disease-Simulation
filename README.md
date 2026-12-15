@@ -76,12 +76,12 @@ The experimental datasets were analysed using Python in Google Colab. The analys
 
 ## Group Members
 
-| Name | Student ID | Contribution |
-|---|---|---|
-| Insert name | Insert ID | Insert actual contribution |
-| Insert name | Insert ID | Insert actual contribution |
-| Insert name | Insert ID | Insert actual contribution |
-| Insert name | Insert ID | Insert actual contribution |
+| Name | ID |
+|---|---|
+| FARHAH AMANI BINTI JUNAIDI | 2025117437 |
+| IMTIYAZ BINTI MOHAMAD RIBTI | 2025181405 |
+| SITI NURFARAH HIFAYAH BINTI SUFFIAN | 2025120707 |
+| NURUL ALIAH BINTI MOHD AMRAN | 2025302837 |
 
 ## AI Assistance Disclosure
 
