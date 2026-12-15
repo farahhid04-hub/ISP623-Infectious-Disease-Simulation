@@ -1,0 +1,4 @@
+Experiment,Total Runs,Total Records,Unique Seeds,Missing Values,Duplicate Records,Population Valid,Model Valid
+Main Experiment,450,90450,450,0,0,True,True
+Adaptive OFF,50,10050,50,0,0,True,True
+Pilot Experiment,30,30,30,0,0,True,True
